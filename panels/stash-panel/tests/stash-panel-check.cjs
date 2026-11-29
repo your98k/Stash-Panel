@@ -16,7 +16,7 @@ for(const filename of sources) {
 console.log('PASS syntax: '+sources.length+' TypeScript/TSX files');
 const memory=new Map(), secrets=new Map();
 const calls=[];
-let offline=false, forbidden=false;
+let offline=false, forbidden=false, noEngine=false;
 const leaf='Node / Tokyo';
 const fixture={proxies:{'Select / Main':{type:'Selector',now:leaf,all:[leaf,'Fast']},Fast:{type:'URLTest',now:leaf,all:[leaf]},[leaf]:{type:'Shadowsocks',history:[{time:'2026-11-12T02:00:00Z',delay:80},{time:'2026-11-12T02:01:00Z',delay:0}]}}};
 async function mockFetch(url,opts={}) {
@@ -29,6 +29,10 @@ async function mockFetch(url,opts={}) {
   else if(p==='/proxies') payload=fixture;
   else if(p==='/version') payload={version:'3.7.0'};
   else if(p==='/stash/speed') payload={uploadTotal:1,downloadTotal:2,upload:3,download:4};
+  else if(!noEngine&&p==='/') payload={appVersion:'5.1.0',os:'ios',osVersion:'27.2.0',arch:'aarch64'};
+  else if(!noEngine&&p==='/diagnosis/usedMemory') payload={usedMemory:18241126};
+  else if(!noEngine&&p==='/connections') payload={downloadTotal:5,uploadTotal:6,memory:1,connections:[{state:'active'},{state:'closed'},{}]};
+  else if(!noEngine&&p==='/dns/count') payload=70;
   else if(p==='/stash/proxy/display/v2') payload={mode:'rule',proxyGroups:[{name:'Select / Main',type:'Selector',now:leaf,proxies:[{name:leaf,type:'Shadowsocks',alive:true,delay:80},{name:'Fast',type:'URLTest'}]}]};
   else if(p.startsWith('/proxies/')&&p.includes('/delay?')) payload={delay:23,alive:true};
   else if(opts.method==='PUT') payload={};
@@ -60,6 +64,17 @@ async function test() {
  assert.equal(r.data.nodes[leaf].h.join(','),'80,-1');
  assert(calls.every(c=>!c.method||c.method==='GET'),'load must not write');
  assert(calls.every(c=>c.headers.Authorization==='Bearer mock-secret'));
+ assert.equal(JSON.stringify(r.data.engine),JSON.stringify({usedMemory:18241126,activeConns:2,dnsCount:70,appVersion:'5.1.0',os:'ios',osVersion:'27.2.0',arch:'aarch64'}));
+  assert.equal(r.data.speed.downloadTotal,2,'/stash/speed totals win over /connections');
+  noEngine=true; const legacy=await api.loadStash(); noEngine=false;
+  assert.equal(legacy.error,''); assert.equal(legacy.data.mode,1);
+  assert.equal(legacy.data.engine.appVersion,'3.7.0'); assert.equal(legacy.data.engine.usedMemory,undefined); assert.equal(legacy.data.engine.activeConns,undefined); assert.equal(legacy.data.engine.dnsCount,undefined);
+  const eng=api.normalize({mode:'rule'},{},null,fixture,undefined,{usedMem:'123',conns:{downloadTotal:9,uploadTotal:8,memory:77,connections:[{},{state:'ACTIVE'},{state:'failed'}]},dnsCount:{count:5}});
+  assert.equal(eng.engine.usedMemory,123); assert.equal(eng.engine.activeConns,2); assert.equal(eng.engine.dnsCount,5);
+  assert.equal(eng.speed.downloadTotal,9); assert.equal(eng.speed.uploadTotal,8);
+  assert.equal(api.normalize({mode:'rule'},{},null,fixture,undefined,{conns:{memory:77}}).engine.usedMemory,77);
+  assert.equal(api.normalize({mode:'rule'},{},null,fixture,undefined,{usedMem:{message:'x'},dnsCount:-1,conns:'bad'}).engine,undefined);
+  assert.equal(api.parseActiveConns({active:3}),3); assert.equal(api.parseActiveConns(4),4); assert.equal(api.parseActiveConns(null),undefined);
  assert.equal(api.pathTo(r.data,'Fast','other'),null);
  assert.equal(api.switchTarget(r.data,r.data.groups.find(g=>g.name==='Fast')),undefined);
  const n=await api.testNode(leaf);
@@ -84,7 +99,8 @@ async function test() {
  assert.equal(api.normalize({mode:'direct'},{},null,fixture).mode,0);
  assert.equal(api.normalize({mode:'global'},{},null,fixture).mode,2);
  console.log('PASS mocked API: read-only load, auth, mode mapping, nested groups, automatic policy guard, delay/history, encoded writes, offline cache, redacted failures');
- console.log('PASS subscription: YAML providers, inline mapping, quoted URL, headers, plain URL, quota parsing, duplicate import, Keychain-only links');
+ console.log('PASS engine stats: object/bare-number/connection-list formats, speed fallback, legacy Stash without new endpoints, no fabricated zero');
+  console.log('PASS subscription: YAML providers, inline mapping, quoted URL, headers, plain URL, quota parsing, duplicate import, Keychain-only links');
  const meta=JSON.parse(fs.readFileSync(path.join(root,'script.json'),'utf8'));
  assert.equal(meta.remoteResource,null); assert.equal(meta.name,'Stash Panel');
  assert(fs.existsSync(path.join(root,meta.iconImage))); assert(meta.author && meta.author.name==='your98k');

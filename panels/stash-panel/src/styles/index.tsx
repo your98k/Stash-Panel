@@ -8,7 +8,7 @@ import { overview, type LocalEvent, type SubView } from '../subs'
 import type { Nat } from '../net'
 import { RingStyle, TrendStyle, LockCircular, LockRect, LockInline } from './usage'
 import { NodeStyle, HealthStyle } from './node'
-import { BoardStyle, ReferenceStyle } from './board'
+import { BoardStyle, ReferenceStyle, EngineStyle } from './board'
 import { TodayStyle, BudgetStyle, MultiSmall, MultiMedium, CountdownStyle, CompareStyle, HoursStyle, ValueStyle, MonthStyle } from './flow'
 import { UnlockSmall, UnlockMedium, PickerStyle, ModeStyle, IpStyle, SafetyStyle, RankStyle, ConsoleStyle, EventsStyle, OverviewStyle, OverviewSmall, TrafficStyle, TrafficSmall, PingStyle, NodesStyle, ReportStyle, LockLatency, LockToday, LockPing } from './net'
 
@@ -24,6 +24,7 @@ export type StyleDef = {
 
 const ALL_STYLES: StyleDef[] = [
   { id: 'REF', name: '经典面板', icon: 'rectangle.split.2x1.fill', desc: '参考图白底布局：累计上下行为 Stash 本次运行累计；额度、剩余与到期取首个机场订阅。节点延迟为最近缓存值；点模式胶囊切换，点右上角刷新。不添加订阅也可显示。固定白底，不跟随其他样式外观。', views: { systemMedium: ReferenceStyle } },
+  { id: 'ENG', name: '引擎状态', icon: 'cpu', desc: '引擎状态布局：累计上下行、内存占用、活跃连接、DNS 缓存与运行模式。点模式胶囊切换，点右上角刷新；无需订阅即可使用，离线时显示缓存时间与断开提示。', views: { systemMedium: EngineStyle } },
   { id: 'AF', name: '网络总览', icon: 'rectangle.split.2x1.fill', desc: '原生延迟、历史可用率和节点; 中号还有常用策略组, 点右上角换模式', views: { systemSmall: OverviewSmall, systemMedium: OverviewStyle } },
   { id: 'AG', name: '流量总览', icon: 'chart.bar.xaxis', desc: '剩余流量、今天用量、到期和延迟; 中号还有常用策略组, 点右上角换模式', views: { systemSmall: TrafficSmall, systemMedium: TrafficStyle } },
   { id: 'A', name: '用量环', icon: 'chart.pie.fill', desc: '主订阅已用比例、剩余流量、每天可用额度和预测', views: { systemSmall: RingStyle } },
@@ -65,7 +66,7 @@ export const FAMILY_PREFIX: Record<Family, string> = {
 
 export const stylesFor = (f: Family) => STYLES.filter(s => s.views[f])
 /** 合并或改名后的旧样式: 桌面参数和默认样式里存的旧名字照样能用 */
-const ALIAS: Record<string, string> = { AE: 'U', 切换器: 'U' }
+const ALIAS: Record<string, string> = { AE: 'U', 切换器: 'U', 运行状态: 'ENG', 内核状态: 'ENG' }
 export const styleById = (id: string) => STYLES.find(s => s.id === (ALIAS[id] ?? id))
 /** 桌面参数: 「中·用量趋势」 */
 export const paramOf = (s: StyleDef, f: Family) => `${FAMILY_PREFIX[f]}·${s.name}`

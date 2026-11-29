@@ -64,7 +64,8 @@ function nodes(v, out = []) {
   return out;
 }
 const { makeTheme, Root, Num } = load(path.join(root, 'ui.tsx'));
-const { ReferenceStyle } = load(path.join(root, 'styles/board.tsx'));
+const { ReferenceStyle, EngineStyle, mmddhhmm, formatEngineFooterVersion } = load(path.join(root, 'styles/board.tsx'));
+const { resolveStyle, paramOf } = load(path.join(root, 'styles/index.tsx'));
 const { DEFAULT_LOOK, getPrefs } = load(path.join(root, 'settings.ts'));
 const plain = makeTheme(DEFAULT_LOOK);
 const ctxFor = (th, inApp = false, stash = null) => ({ th, inApp, stash, size: 'm',
@@ -301,6 +302,75 @@ check('medium fixed row budget stays 157pt with larger metric clearance', () => 
   assert.equal(2 * content.props.padding + rows[0].props.frame.height
     + rows[1].props.children[0].props.frame.maxHeight + rows[2].props.children[0].props.frame.maxHeight
     + rows[3].props.frame.height + 3 * content.props.spacing, 157);
+});
+// ENG 引擎状态: same host contracts as ReferenceStyle, own row budget.
+const engineStash = (over = {}) => ({ t: new Date(2026, 10, 28, 20, 24).getTime(), mode: 1, groups: [], nodes: {}, version: '5.1.0',
+  speed: { downloadTotal: 5.1 * 1024 ** 2, uploadTotal: 1.4 * 1024 ** 2 },
+  engine: { usedMemory: 17.4 * 1024 ** 2, activeConns: 1, dnsCount: 70, appVersion: '5.1.0', os: 'ios', osVersion: '27.2.0' }, ...over });
+check('EngineStyle values, labels, version footer and actions', () => {
+  const tree = render(jsx(EngineStyle, { ctx: ctxFor(plain, false, engineStash()) }));
+  for (const value of ['Stash', '11/28 20:24', '累计下行', '累计上行', '5.1 MB', '1.4 MB', '内存占用', '17.4 MB', '活跃连接', '1', 'DNS 缓存', '70', '运行模式', '分流', '引擎累计 · 重启归零', 'Stash 5.1.0 · iOS 27.2'])
+    assert(text(tree, value), 'EngineStyle missing: ' + value);
+  assert(!text(tree, '无法连接 Stash HTTP API'), 'Online state must not show the offline notice');
+  assert.equal(text(tree, 'Stash').props.foregroundStyle, plain.accent);
+  const intents = nodes(tree).filter(n => n.type === 'Button').map(n => n.props.intent);
+  assert(intents.some(i => i.name === 'StashPanelRefreshIntent'));
+  assert(intents.some(i => i.name === 'StashPanelModeIntent' && i.args.mode === 2));
+  assert.equal(mmddhhmm(new Date(2026, 0, 2, 3, 4).getTime()), '01/02 03:04');
+  assert.equal(formatEngineFooterVersion(null), 'Stash');
+  assert.equal(formatEngineFooterVersion({ version: '3.7.0' }), 'Stash 3.7.0');
+  assert.equal(formatEngineFooterVersion({ engine: { appVersion: '5.1.0', os: 'macos', osVersion: '15.1.2' } }), 'Stash 5.1.0 · macOS 15.1.2');
+});
+check('EngineStyle offline, stale, sample and missing-data states', () => {
+  const stale = render(jsx(EngineStyle, { ctx: { ...ctxFor(plain, false, engineStash({ stale: true })), stashErr: '无法连接 Stash，请确认已开启外部控制、地址和端口正确' } }));
+  assert(text(stale, '缓存 11/28 20:24')); assert(text(stale, '无法连接 Stash HTTP API'));
+  assert.equal(text(stale, '无法连接 Stash HTTP API').props.foregroundStyle, '#FF9500');
+  assert(!nodes(stale).some(n => n.type === 'Button' && n.props.intent?.name === 'StashPanelModeIntent'), 'Stale data must not switch mode');
+  const denied = render(jsx(EngineStyle, { ctx: { ...ctxFor(plain, false, engineStash({ stale: true })), stashErr: 'Stash 鉴权失败，请检查密钥' } }));
+  assert(text(denied, 'Stash 鉴权失败，请检查密钥'));
+  assert(text(render(jsx(EngineStyle, { ctx: ctxFor(plain, false, engineStash({ mock: true })) })), '示例 11/28 20:24'));
+  const none = render(jsx(EngineStyle, { ctx: ctxFor(plain) }));
+  for (const value of ['未连接', '未知', '无法连接 Stash HTTP API', 'Stash']) assert(text(none, value), 'No-data state missing: ' + value);
+  assert.equal(nodes(none).filter(n => n.type === 'Text' && n.props.children === '—').length, 5, 'Totals and counters show em dash, never a fake zero');
+  assert(!nodes(render(jsx(EngineStyle, { ctx: ctxFor(plain, false, engineStash({ engine: undefined })) }))).some(n => n.type === 'Text' && n.props.children === '0 B'));
+});
+check('EngineStyle backgrounds, equal flexible columns, frame overloads and 157pt budget', () => {
+  for (const look of [DEFAULT_LOOK, { ...DEFAULT_LOOK, mode: 'custom', color: '#102030' }, { ...DEFAULT_LOOK, mode: 'custom', bgType: 'image', image: '/synthetic-image.png', blur: 4, dim: 0.45 }]) for (const inApp of [false, true]) {
+    const th = makeTheme(look);
+    const ctx = ctxFor(th, inApp, engineStash());
+    const before = JSON.stringify(ctx);
+    renderedComponents.length = 0;
+    const tree = render(jsx(EngineStyle, { ctx }));
+    assert.equal(tree.props.background !== undefined, inApp || th.custom, 'Native plain surface belongs to the host');
+    if (!inApp && !th.custom) assert(!renderedComponents.includes('Background'));
+    assert.equal(JSON.stringify(ctx), before, 'Context must not be mutated');
+    const content = tree.props.children;
+    assert.equal(content.props.padding, 12); assert.equal(content.props.spacing, 3);
+    const rows = content.props.children;
+    assert.equal(rows.length, 4);
+    for (const [index, count, height, spacing] of [[1, 2, 46, 12], [2, 4, 35, 5]]) {
+      assert.equal(rows[index].props.spacing, spacing); assert.equal(rows[index].props.frame?.maxWidth, 'infinity');
+      const columns = rows[index].props.children.filter(n => n?.type === 'VStack');
+      assert.equal(columns.length, count);
+      for (const column of columns) assert.deepEqual(column.props.frame, { minWidth: 0, maxWidth: 'infinity', minHeight: height, maxHeight: height, alignment: 'center' });
+    }
+    for (const { type, props: { frame } } of nodes(tree).filter(n => n.props.frame !== undefined)) {
+      const fixed = ['width', 'height'].some(key => key in frame);
+      const flex = ['minWidth', 'maxWidth', 'idealWidth', 'minHeight', 'maxHeight', 'idealHeight'].some(key => key in frame);
+      assert(!(fixed && flex), type + ' mixes fixed and flexible frame overloads');
+    }
+    assert.equal(2 * content.props.padding + rows[0].props.frame.height + rows[1].props.children[0].props.frame.maxHeight
+      + rows[2].props.children[0].props.frame.maxHeight + rows[3].props.frame.maxHeight + 3 * content.props.spacing, 157);
+  }
+  emptyChildren = true;
+  try { const tree = render(jsx(EngineStyle, { ctx: ctxFor(plain, false, engineStash()) })); for (const v of ['内存占用', '活跃连接', 'DNS 缓存', '运行模式', '17.4 MB', '70', '分流']) assert(text(tree, v), 'Empty children suppressed: ' + v); }
+  finally { emptyChildren = false; }
+});
+check('EngineStyle is a separate medium style reachable by parameter and aliases', () => {
+  for (const param of ['中·引擎状态', '引擎状态', '运行状态', '内核状态', 'ENG']) assert.equal(resolveStyle(param, 'systemMedium').id, 'ENG', param);
+  assert.equal(resolveStyle('中·经典面板', 'systemMedium').id, 'REF');
+  assert.equal(resolveStyle('引擎状态', 'systemSmall').id !== 'ENG', true, 'Medium-only style must fall back at other sizes');
+  assert.equal(paramOf(resolveStyle('引擎状态', 'systemMedium'), 'systemMedium'), '中·引擎状态');
 });
 if (failures.length) { console.error(`${failures.length} theme checks failed`); process.exitCode = 1; }
 else console.log('PASS all offline TSX rendered-tree regressions; native Scripting rasterization not tested');

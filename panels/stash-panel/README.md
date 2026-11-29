@@ -10,7 +10,7 @@
 
 直连本机 Stash 外部控制接口，开箱即用，支持**一键切换模式、桌面策略组选节点、实时累计流量、节点延迟历史与多机场用量预测**。
 
-[![Version](https://img.shields.io/badge/Version-v1.1.6-0A84FF?style=flat-square)](https://github.com/your98k/Stash-Panel/tree/main/panels/stash-panel)
+[![Version](https://img.shields.io/badge/Version-v1.1.7-0A84FF?style=flat-square)](https://github.com/your98k/Stash-Panel/tree/main/panels/stash-panel)
 [![Platform](https://img.shields.io/badge/iOS-Scripting-34C759?style=flat-square)](https://scripting.fun)
 [![Stash](https://img.shields.io/badge/Stash-HTTP_Control_API-5856D6?style=flat-square)](https://stash.wiki)
 
@@ -42,7 +42,7 @@
   - 支持直接粘贴 **Stash / Clash YAML**（自动解析 `proxy-providers:` 中的订阅链接）、纯链接或手填用量；
   - 自动读取 `Subscription-Userinfo`，统计**今日用量、日均额度、剩余天数、用完预测、14 天柱状趋势、热力月报、每 GB 性价比**；
   - 支持超额 / 临期本地通知提醒。
-- **25 种桌面与锁屏样式 + 控制中心开关**：
+- **26 种桌面与锁屏样式 + 控制中心开关**：
   - 涵盖**小号、中号、大号、锁屏圆形 / 长条 / 单行**；
   - 配套 iOS 控制中心 **「Stash 模式开关」** 与 **「Stash 切到最快」** 按钮；
   - 支持素净模式（跟随系统深浅色）或自定义纯色 / 相册模糊背景。
@@ -72,18 +72,18 @@
 - 若需使用首推的**经典中号布局**（默认即为此样式），参数留空或填写：`中·经典面板`
 - 若需使用其他样式，可在 App 内「样式库」预览并一键复制对应的桌面参数，例如：
   - `小·网络总览`、`小·流量总览`、`小·用量环`、`小·当前节点`、`小·模式开关`
-  - `中·经典面板`、`中·网络总览`、`中·流量总览`、`中·策略组卡片`、`中·控制台`、`中·用量趋势`
+  - `中·经典面板`、`中·引擎状态`、`中·网络总览`、`中·流量总览`、`中·策略组卡片`、`中·控制台`、`中·用量趋势`
   - `大·全景看板`、`大·用量月报`、`大·节点全景`、`大·策略组卡片`
   - `锁屏圆·锁屏`、`锁屏条·锁屏`、`锁屏行·锁屏`
 
 ---
 
-## 样式一览（25 种）
+## 样式一览（26 种）
 
 | 尺寸 | 包含样式 |
 | :--- | :--- |
 | **小号** (`systemSmall`) | 经典统计(网络总览 / 流量总览)、用量环、当前节点、今日流量、每日额度、多机场、倒计时、模式开关、环比 |
-| **中号** (`systemMedium`) | **经典面板（默认）**、网络总览、流量总览、用量趋势、节点体检、多机场、今日时段、延迟排行、控制台、策略组卡片、事件时间线、性价比 |
+| **中号** (`systemMedium`) | **经典面板（默认）**、引擎状态、网络总览、流量总览、用量趋势、节点体检、多机场、今日时段、延迟排行、控制台、策略组卡片、事件时间线、性价比 |
 | **大号** (`systemLarge`) | 全景看板、用量月报、节点全景、策略组卡片 |
 | **锁屏** (`accessory*`) | 锁屏（圆/条/行）、延迟（圆）、今日用量（圆） |
 
@@ -101,7 +101,7 @@ panels/stash-panel/
 │   └── preview-classic.png   # 经典中号面板预览图
 ├── dist/
 │   ├── Stash_Panel.scripting        # 最新版安装包（直接导入 Scripting）
-│   └── Stash_Panel_1.1.6.scripting  # v1.1.6 归档包
+│   └── Stash_Panel_1.1.7.scripting  # v1.1.7 归档包
 ├── package.json              # 离线回归测试脚本配置
 ├── tests/                    # 离线语法、打包与主题回归检查
 └── src/                      # 完整 Scripting TypeScript / TSX 源码
@@ -113,7 +113,7 @@ panels/stash-panel/
     ├── subs.ts               # 订阅拉取、YAML 解析与用量预测引擎
     ├── settings.ts           # Keychain 与持久化配置
     ├── ui.tsx / kit.tsx      # 基础 UI 组件与主题引擎
-    └── styles/               # 25 种小组件布局实现
+    └── styles/               # 26 种小组件布局实现
 ```
 
 ---

@@ -3,7 +3,7 @@
 
 import { VStack, HStack, Text, Spacer, Image, Capsule, Rectangle, RoundedRectangle } from 'scripting'
 
-import { MODES, modeName, groupPage, healthCount, unlockNode, stashStatus, focusOf } from '../api'
+import { MODES, modeName, groupPage, healthCount, unlockNode, stashStatus, focusOf, type StashData } from '../api'
 import { fmtBytes } from '../subs'
 import { ModeIntent, CheckIntent, RefreshIntent, readNote } from '../app_intents'
 import { mainGroupLeaf } from './node'
@@ -25,14 +25,15 @@ function referenceBytes(n?: number): string {
   return `${i === 0 ? Math.round(n) : (n / 1024 ** i).toFixed(1)} ${units[i]}`
 }
 
-function ReferenceTotal(p: { ctx: Ctx; icon: string; label: string; color: string; value?: number }) {
+function ReferenceTotal(p: { ctx: Ctx; icon: string; label: string; color: string; value?: number; height?: number; fontSize?: number }) {
   const { th } = p.ctx
-  return <VStack alignment="center" spacing={2} frame={{ minWidth: 0, maxWidth: 'infinity', minHeight: 49, maxHeight: 49, alignment: 'center' }}>
+  const height = p.height ?? 49
+  return <VStack alignment="center" spacing={2} frame={{ minWidth: 0, maxWidth: 'infinity', minHeight: height, maxHeight: height, alignment: 'center' }}>
     <HStack spacing={4}>
       <Image systemName={p.icon} font={12} foregroundStyle={p.color} />
       <Text font={11} foregroundStyle={th.t2} lineLimit={1}>{p.label}</Text>
     </HStack>
-    <Text font={26} fontWeight="bold" monospacedDigit foregroundStyle={th.t1} lineLimit={1} minScaleFactor={0.65}>{referenceBytes(p.value)}</Text>
+    <Text font={p.fontSize ?? 26} fontWeight="bold" monospacedDigit foregroundStyle={th.t1} lineLimit={1} minScaleFactor={0.65}>{referenceBytes(p.value)}</Text>
   </VStack>
 }
 
@@ -101,6 +102,73 @@ export function ReferenceStyle(props: { ctx: Ctx }) {
       <Spacer minLength={0} />
       <Text font={9} foregroundStyle={!u ? th.t2 : sub?.stale || (expiry !== null && expiry <= 0) ? '#D18A00' : REF_GREEN} lineLimit={1} minScaleFactor={0.65}>{quotaNote}</Text>
     </HStack>
+  </Root>
+}
+
+/** 月/日 时:分 */
+export function mmddhhmm(t: number): string {
+  const d = new Date(t)
+  const p2 = (n: number) => String(n).padStart(2, '0')
+  return `${p2(d.getMonth() + 1)}/${p2(d.getDate())} ${hhmm(t)}`
+}
+
+/** 页脚右侧: Stash 5.1.0 · iOS 27.2; 拿不到的部分省略 */
+export function formatEngineFooterVersion(d: StashData | null): string {
+  const ver = d?.engine?.appVersion ?? d?.version
+  const osRaw = d?.engine?.os
+  const os = !osRaw ? '' : ({ ios: 'iOS', macos: 'macOS', tvos: 'tvOS' } as Record<string, string>)[osRaw.toLowerCase()] ?? osRaw
+  const osVer = (d?.engine?.osVersion ?? '').replace(/^(\d+\.\d+)\.0$/, '$1')
+  return ['Stash' + (ver ? ` ${ver}` : ''), [os, osVer].filter(Boolean).join(' ')].filter(Boolean).join(' · ')
+}
+
+export const formatCount = (n?: number): string => (n !== undefined && Number.isFinite(n) && n >= 0 ? String(Math.round(n)) : '—')
+export const offlineNotice = (err: string): string => (err.includes('鉴权') ? 'Stash 鉴权失败，请检查密钥' : '无法连接 Stash HTTP API')
+
+/** ENG 引擎状态 (中): 累计上下行 · 内存 / 活跃连接 / DNS 缓存 / 运行模式; 不依赖机场订阅. 竖向预算 157pt, 与经典面板相同 */
+export function EngineStyle(props: { ctx: Ctx }) {
+  const { ctx } = props
+  const { th } = ctx
+  const d = ctx.stash
+  const e = d?.engine
+  const canSwitch = !!d && !d.stale && !d.mock && !ctx.inApp && d.mode >= 0 && d.mode <= 2
+  const stamp = !d ? '未连接' : d.mock ? `示例 ${mmddhhmm(d.t)}` : d.stale ? `缓存 ${mmddhhmm(d.t)}` : mmddhhmm(d.t)
+  // 2 * 12 padding + 20 + 46 + 35 + 23 + 3 * 3 spacing = 157
+  return <Root ctx={ctx} padding={12} spacing={3}>
+    <HStack spacing={5} frame={{ height: 20 }}>
+      <Logo size={20} ctx={ctx} />
+      <Text font={15} fontWeight="semibold" foregroundStyle={th.accent} lineLimit={1}>Stash</Text>
+      <Spacer minLength={0} />
+      <Text font={10} foregroundStyle={th.t2} lineLimit={1} minScaleFactor={0.75}>{stamp}</Text>
+      <Tap ctx={ctx} intent={!ctx.inApp ? RefreshIntent(undefined) : undefined}>
+        <Image systemName="arrow.clockwise" font={13} fontWeight="semibold" foregroundStyle={th.accent} frame={{ width: 20, height: 20 }} />
+      </Tap>
+    </HStack>
+    <HStack spacing={12} frame={{ maxWidth: 'infinity' }}>
+      <ReferenceTotal ctx={ctx} icon="arrow.down.circle.fill" label="累计下行" color={REF_GREEN} value={d?.speed?.downloadTotal} height={46} fontSize={25} />
+      <Rectangle fill={th.border} frame={{ width: 0.5, height: 36 }} />
+      <ReferenceTotal ctx={ctx} icon="arrow.up.circle.fill" label="累计上行" color="#FF9500" value={d?.speed?.uploadTotal} height={46} fontSize={25} />
+    </HStack>
+    <HStack spacing={5} frame={{ maxWidth: 'infinity' }}>
+      <ReferenceMetric ctx={ctx} icon="cpu" label="内存占用" value={referenceBytes(e?.usedMemory)} />
+      <ReferenceMetric ctx={ctx} icon="link" label="活跃连接" value={formatCount(e?.activeConns)} />
+      <ReferenceMetric ctx={ctx} icon="globe" label="DNS 缓存" value={formatCount(e?.dnsCount)} />
+      <ReferenceMetric ctx={ctx} icon="arrow.triangle.branch" label="运行模式">
+        <Tap ctx={ctx} intent={canSwitch ? ModeIntent({ mode: (d!.mode + 1) % 3 }) : undefined}>
+          <HStack spacing={3} padding={{ horizontal: 7, vertical: 2 }} background={<Capsule fill={withAlpha(th.accent, 0.16)} />}>
+            <Text font={11} fontWeight="semibold" foregroundStyle={th.accent} lineLimit={1}>{d ? modeName(d.mode) : '未知'}</Text>
+            <Image systemName="arrow.triangle.2.circlepath" font={9} foregroundStyle={th.accent} />
+          </HStack>
+        </Tap>
+      </ReferenceMetric>
+    </HStack>
+    <VStack alignment="leading" spacing={1} frame={{ minWidth: 0, maxWidth: 'infinity', minHeight: 23, maxHeight: 23, alignment: 'bottomLeading' }}>
+      <HStack spacing={4} frame={{ maxWidth: 'infinity' }}>
+        <Text font={9} foregroundStyle={th.t2} lineLimit={1} minScaleFactor={0.75}>引擎累计 · 重启归零</Text>
+        <Spacer minLength={0} />
+        <Text font={9} foregroundStyle={th.t2} lineLimit={1} minScaleFactor={0.7}>{formatEngineFooterVersion(d)}</Text>
+      </HStack>
+      {!d || d.stale ? <Text font={8.5} foregroundStyle="#FF9500" lineLimit={1} minScaleFactor={0.75}>{offlineNotice(ctx.stashErr)}</Text> : null}
+    </VStack>
   </Root>
 }
 

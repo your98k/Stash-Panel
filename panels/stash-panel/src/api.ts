@@ -54,10 +54,22 @@ export type StashEvent = { t: number; k: string; msg: string }
 export type Opts = { notify: boolean; auto: boolean; net: boolean; lookup_direct?: boolean; timeout: number; test_url: string; ip_url: string; push: boolean; full: string[] }
 export type OptsPatch = Partial<Omit<Opts, 'push' | 'full' | 'test_url' | 'ip_url'>> & { test_url?: string; ip_url?: string; groups?: string[]; push_key?: string; targets?: string[] }
 
+/** 引擎状态: 来自 / /diagnosis/usedMemory /connections /dns/count, 读不到的字段没有 */
+export type EngineStats = {
+  usedMemory?: number
+  activeConns?: number
+  dnsCount?: number
+  appVersion?: string
+  os?: string
+  osVersion?: string
+  arch?: string
+}
+
 export type StashData = {
   v: number
   speed?: { uploadTotal?: number; downloadTotal?: number; upload?: number; download?: number; networkQuality?: unknown }
   version?: string
+  engine?: EngineStats
   t: number
   mode: number                 // 0 全局直连 / 1 分流 / 2 全局代理 / -1 未知
   final: string
@@ -108,7 +120,31 @@ function readHistory(): Record<string, Point[]> {
 const selectable = (type = '') => /^(selector|select)$/i.test(type)
 const modeNumber = (mode: string) => (({ direct: 0, rule: 1, global: 2 } as Record<string, number>)[mode.toLowerCase()] ?? -1)
 
-export function normalize(config: any, version: any, display: any, raw: any, speed?: StashData['speed']): StashData {
+const num = (v: unknown): number | undefined => {
+  const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v
+  return typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : undefined
+}
+/** 裸数字 / 数字字符串 / 对象里按顺序找第一个合法非负数; 都没有返回 undefined, 不当 0 */
+export function pickNumber(val: unknown, keys: string[]): number | undefined {
+  const direct = num(val)
+  if (direct !== undefined) return direct
+  if (val && typeof val === 'object') for (const k of keys) { const n = num((val as Record<string, unknown>)[k]); if (n !== undefined) return n }
+  return undefined
+}
+export const parseUsedMemory = (usedMem: unknown, conns: unknown) =>
+  pickNumber(usedMem, ['usedMemory', 'memory', 'inuse', 'bytes', 'value', 'size']) ?? pickNumber((conns as any)?.memory ?? (conns as any)?.usedMemory, [])
+export function parseActiveConns(conns: unknown): number | undefined {
+  const direct = pickNumber(conns, ['active', 'activeConnections', 'activeCount'])
+  if (direct !== undefined) return direct
+  const list = (conns as any)?.connections
+  if (!Array.isArray(list)) return undefined
+  return list.filter((c: any) => !c?.state || String(c.state).toLowerCase() === 'active').length
+}
+export const parseDnsCount = (dns: unknown) => pickNumber(dns, ['count', 'dnsCount', 'total', 'cached', 'size', 'value'])
+
+export type EngineExtra = { rootInfo?: any; usedMem?: unknown; conns?: unknown; dnsCount?: unknown }
+
+export function normalize(config: any, version: any, display: any, raw: any, speed?: StashData['speed'], extra?: EngineExtra): StashData {
   const proxies: Record<string, NativeProxy> = { ...(raw?.proxies ?? {}) }
   const displayGroups: NativeProxy[] = Array.isArray(display?.proxyGroups) ? display.proxyGroups : []
   for (const g of displayGroups) {
@@ -141,16 +177,33 @@ export function normalize(config: any, version: any, display: any, raw: any, spe
   }
   const final = groups.find(g => g.selectable && g.name !== 'GLOBAL')?.name ?? groups[0]?.name ?? ''
   const checked = Object.values(nodes)
-  return { v: 1, t: Date.now(), version: version?.version, mode: modeNumber(String(config?.mode ?? display?.mode ?? '')), final, global: groups.find(g => g.name === 'GLOBAL')?.name ?? final, groups, nodes, speed,
+  // /stash/speed 没给累计流量时, 用 /connections 的累计补上
+  const downloadTotal = num(speed?.downloadTotal) ?? num((extra?.conns as any)?.downloadTotal)
+  const uploadTotal = num(speed?.uploadTotal) ?? num((extra?.conns as any)?.uploadTotal)
+  const mergedSpeed = speed || downloadTotal !== undefined || uploadTotal !== undefined
+    ? { ...speed, ...(downloadTotal !== undefined ? { downloadTotal } : {}), ...(uploadTotal !== undefined ? { uploadTotal } : {}) } : undefined
+  const info = extra?.rootInfo
+  const str = (v: unknown) => (typeof v === 'string' && v ? v : undefined)
+  const engine: EngineStats = {
+    usedMemory: parseUsedMemory(extra?.usedMem, extra?.conns),
+    activeConns: parseActiveConns(extra?.conns),
+    dnsCount: parseDnsCount(extra?.dnsCount),
+    appVersion: str(info?.appVersion) ?? str(info?.version) ?? str(version?.version),
+    os: str(info?.os), osVersion: str(info?.osVersion), arch: str(info?.arch),
+  }
+  const hasEngine = Object.values(engine).some(v => v !== undefined)
+  return { v: 1, t: Date.now(), version: version?.version ?? str(info?.appVersion) ?? str(info?.version), ...(hasEngine ? { engine } : {}), mode: modeNumber(String(config?.mode ?? display?.mode ?? '')), final, global: groups.find(g => g.name === 'GLOBAL')?.name ?? final, groups, nodes, speed: mergedSpeed,
     check: checked.length ? { t: Math.max(...checked.map(n => n.t)), took: 0, tested: checked.length, total: checked.length } : null }
 }
 
 async function fetchData(): Promise<StashData> {
-  const [config, raw, display, version, speed] = await Promise.all([
+  const [config, raw, display, version, speed, rootInfo, usedMem, conns, dnsCount] = await Promise.all([
     api('/configs'), api('/proxies'), api('/stash/proxy/display/v2').catch(() => null), api('/version').catch(() => null), api<StashData['speed']>('/stash/speed').catch(() => undefined),
+    // 引擎状态: 只读, 旧版 Stash 不支持时当没有, 不影响主流程
+    api('/').catch(() => null), api('/diagnosis/usedMemory').catch(() => null), api('/connections').catch(() => null), api('/dns/count').catch(() => null),
   ])
   if (!raw?.proxies || typeof raw.proxies !== 'object') throw new Error('Stash 未返回策略组数据')
-  const data = normalize(config, version, display, raw, speed)
+  const data = normalize(config, version, display, raw, speed, { rootInfo, usedMem, conns, dnsCount })
   AppStorage.set(CACHE_KEY, JSON.stringify({ host: getApiUrl(), data }))
   return data
 }
@@ -391,7 +444,8 @@ export function sampleStash(): StashData {
   const media = (bad: string[]): Media[] => ['Netflix', 'YouTube', 'Disney+', 'ChatGPT', 'Claude', 'Gemini'].map(name => ({ name, status: bad.includes(name) ? 'no' : 'yes', region: bad.includes(name) ? undefined : 'HK' }))
   const hk = '🇭🇰 香港 IEPL 01'
   return {
-    v: 1, version: '0.2.0', t: Date.now(), mode: 1, final: '兜底', global: '节点选择', mock: true,
+    v: 1, version: '5.1.0', t: Date.now(), mode: 1,
+    engine: { usedMemory: 17.4 * 1024 ** 2, activeConns: 12, dnsCount: 70, appVersion: '5.1.0', os: 'ios', osVersion: '27.2.0', arch: 'aarch64' }, final: '兜底', global: '节点选择', mock: true,
     // Sample previews only; live totals always come from Stash /stash/speed.
     speed: { downloadTotal: 4.7 * 1024 ** 3, uploadTotal: 296.1 * 1024 ** 2, download: 0, upload: 0 },
     groups: [
